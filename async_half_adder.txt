@@ -1,0 +1,85 @@
+module async_fifo_8x8 (
+    input  wire        wr_clk,
+    input  wire        rd_clk,
+    input  wire        rst,
+    input  wire        wr_en,
+    input  wire        rd_en,
+    input  wire [7:0]  data_in,
+    output reg  [7:0]  data_out,
+    output wire        full,
+    output wire        empty
+);
+
+    reg [7:0] mem [0:7];
+
+    reg [2:0] wptr, rptr;
+    wire [2:0] wptr_next, rptr_next;
+
+    reg [2:0] rptr_sync1, rptr_sync2;
+    reg [2:0] wptr_sync1, wptr_sync2;
+
+    function [2:0] ha_increment;
+        input [2:0] ptr;
+        reg c0, c1;
+        begin
+            ha_increment[0] = ptr[0] ^ 1'b1;
+            c0 = ptr[0] & 1'b1;
+
+            ha_increment[1] = ptr[1] ^ c0;
+            c1 = ptr[1] & c0;
+
+            ha_increment[2] = ptr[2] ^ c1;
+        end
+    endfunction
+
+    assign wptr_next = ha_increment(wptr);
+    assign rptr_next = ha_increment(rptr);
+
+    // Write logic
+    always @(posedge wr_clk or posedge rst) begin
+        if (rst)
+            wptr <= 3'b000;
+        else if (wr_en && !full) begin
+            mem[wptr] <= data_in;
+            wptr <= wptr_next;
+        end
+    end
+
+    // Read logic
+    always @(posedge rd_clk or posedge rst) begin
+        if (rst) begin
+            rptr <= 3'b000;
+            data_out <= 8'b0;
+        end else if (rd_en && !empty) begin
+            data_out <= mem[rptr];
+            rptr <= rptr_next;
+        end
+    end
+
+    // Sync write pointer into read clock domain
+    always @(posedge rd_clk or posedge rst) begin
+        if (rst) begin
+            wptr_sync1 <= 0;
+            wptr_sync2 <= 0;
+        end else begin
+            wptr_sync1 <= wptr;
+            wptr_sync2 <= wptr_sync1;
+        end
+    end
+
+    // Sync read pointer into write clock domain
+    always @(posedge wr_clk or posedge rst) begin
+        if (rst) begin
+            rptr_sync1 <= 0;
+            rptr_sync2 <= 0;
+        end else begin
+            rptr_sync1 <= rptr;
+            rptr_sync2 <= rptr_sync1;
+        end
+    end
+
+    // Status logic
+    assign empty = (rptr == wptr_sync2);
+    assign full  = (wptr_next == rptr_sync2);
+
+endmodule
